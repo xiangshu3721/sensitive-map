@@ -191,8 +191,8 @@ function failPending(room: Room, item: PendingItem, message: string, generation:
   }
 }
 
-function stopRetry(room: Room, item: PendingItem, generation: object) {
-  item.lastError = "这次没生成链接";
+function stopRetry(room: Room, item: PendingItem, generation: object, reason: string) {
+  item.lastError = reason;
   item.attempts = 8;
   createCloudStore(room.deps.storage).upsertPending(item);
   if (room.generation !== generation) return;
@@ -258,18 +258,18 @@ async function run(room: Room) {
         rememberLink(room, item);
         return;
       }
-      stopRetry(room, item, generation);
+      stopRetry(room, item, generation, "这次没生成链接（409）");
       return;
     }
     if (response.status === 422) {
-      stopRetry(room, item, generation);
+      stopRetry(room, item, generation, "这次没生成链接（422）");
       return;
     }
-    failPending(room, item, response.status === 429 ? "刚才点得太快了，稍后再试" : "这次没生成链接", generation);
+    failPending(room, item, response.status === 429 ? "刚才点得太快了，稍后再试" : `这次没生成链接（${response.status}）`, generation);
   } catch {
     if (room.generation !== generation) return;
-    if (item) failPending(room, item, "这次没生成链接", generation);
-    else emit(room, { saving: false, note: "这次没生成链接", url: "", failed: true });
+    if (item) failPending(room, item, "这次没生成链接（网络异常）", generation);
+    else emit(room, { saving: false, note: "这次没生成链接（网络异常）", url: "", failed: true });
   } finally {
     if (room.generation === generation) room.running = false;
   }
