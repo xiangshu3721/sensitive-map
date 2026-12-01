@@ -136,11 +136,9 @@ export function HomePage() {
             <p className="home-action-note">约 8 到 10 分钟完成<br />答案只保存在这台设备上</p>
           </>
         )}
-        {count > 0 && (
-          <button type="button" className="btn ghost" onClick={() => kit()?.showHistory()}>
-            历史记录（{count}）
-          </button>
-        )}
+        <button type="button" className="btn ghost" onClick={() => kit()?.showHistory()}>
+          历史记录{count > 0 ? `（${count}）` : ""}
+        </button>
       </div>
     </section>
   );

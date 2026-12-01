@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { QUESTIONS } from "../content/bank";
-import { CONSENT_VERSION, CONTENT_VERSION, QUESTION_BANK_VERSION, RULE_VERSION } from "../content/versions";
+import { CONSENT_VERSION } from "../content/versions";
 import { buildReport, type ReportInput } from "../logic/report";
 import { pickScenarios } from "../logic/select";
 import { scoreAnswers } from "../logic/score";
@@ -103,11 +103,12 @@ describe("云端结果", () => {
     expect(payload!.nickname).toBe("林深".repeat(6));
     expect(payload!.extensionData.consent.version).toBe(CONSENT_ID);
     expect(payload!.extensionData.consent.agreed).toBe(true);
-    expect(payload!.extensionData.versions).toEqual({
-      questionBank: QUESTION_BANK_VERSION,
-      rule: RULE_VERSION,
-      content: CONTENT_VERSION,
-    });
+    // 服务端拒收 extensionData.versions 这个额外字段（2026-12-01 实测 422），所以不再上传；
+    // 版本号仍在 viewModel 的 Report 字段里。
+    expect(Object.hasOwn(payload!.extensionData, "versions")).toBe(false);
+    // 作答速度标记两处一致：quality.rushed 与 viewModel.rushed 都是 false，否则服务端拒收。
+    expect(payload!.extensionData.quality).toEqual({ rushed: false });
+    expect(payload!.reportContent.viewModel.rushed).toBe(false);
     expect(payload!.extensionData.score.dimensions[0]?.score).toBe(7);
     expect(payload!.extensionData.score.subs[0]?.score).toBe(7);
     expect(original).not.toBe(7);

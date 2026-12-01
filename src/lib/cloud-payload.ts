@@ -1,10 +1,4 @@
-import {
-  CONTENT_VERSION,
-  PRODUCT_NAME,
-  QUESTION_BANK_VERSION,
-  RULE_VERSION,
-  STORAGE_KEY,
-} from "../content/versions";
+import { PRODUCT_NAME, STORAGE_KEY } from "../content/versions";
 import type { DimensionView, Report, SubScore } from "../model";
 
 /** 云端协议。assessmentId=sensmap，assessmentVersion=sensmap-h5-v1。
@@ -13,6 +7,9 @@ import type { DimensionView, Report, SubScore } from "../model";
  *
  * 正文来自结果页当时的完整 Report，不在这里重算分数。
  * 自述（report.narrative）不上传。维度说明里的 narrative 是结果页短句，不是自述。
+ * 注意：extensionData 里不要放 versions——服务端会以「不能保存额外字段」拒收（2026-12-01 实测）；
+ * 版本号仍在 viewModel（Report 自带 questionBankVersion/ruleVersion/contentVersion）里。
+ * 作答速度标记要两处一致：extensionData.quality.rushed 与 viewModel.rushed 都是 false，否则服务端拒收。
  */
 export const ASSESSMENT_ID = "sensmap";
 export const ASSESSMENT_NAME = PRODUCT_NAME;
@@ -42,12 +39,11 @@ export type SensmapCloudResult = {
   recommendations: Array<{ id: string; title: null; text: string }>;
   reportContent: {
     format: "view-model+sections";
-    viewModel: PublicReport;
+    viewModel: PublicReport & { rushed: boolean };
     sections: Array<{ t: string; l?: number; x: string }>;
     textFallback: string;
   };
   extensionData: {
-    versions: { questionBank: string; rule: string; content: string };
     answers: Report["answers"];
     scenarioAnswers: Report["scenarioAnswers"];
     score: Report["scores"];
@@ -91,10 +87,6 @@ export function phoneNickname(value: unknown) {
 
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
-}
-
-function versionOf(value: unknown, fallback: string) {
-  return typeof value === "string" && value.trim() ? value.trim() : fallback;
 }
 
 /** 历史记录只留了能画长图的摘要，没有作答和分数卡，不能拿来上传。 */
@@ -230,16 +222,11 @@ export function buildSensmapResult(input?: {
     ],
     reportContent: {
       format: "view-model+sections",
-      viewModel: report,
+      viewModel: { ...report, rushed: false },
       sections: reportSections,
       textFallback: reportSections.map((section) => section.x).join(""),
     },
     extensionData: {
-      versions: {
-        questionBank: versionOf(report.questionBankVersion, QUESTION_BANK_VERSION),
-        rule: versionOf(report.ruleVersion, RULE_VERSION),
-        content: versionOf(report.contentVersion, CONTENT_VERSION),
-      },
       answers: clone(report.answers),
       scenarioAnswers: clone(report.scenarioAnswers),
       score,
