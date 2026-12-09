@@ -16,7 +16,8 @@ export const ASSESSMENT_NAME = PRODUCT_NAME;
 export const ASSESSMENT_VERSION = "sensmap-h5-v1";
 export const CONSENT_ID = "consent-assessment-sensmap-1";
 export const SCHEMA_VERSION = "1.0.0";
-export const CLOUD_SHARE_SCOPES = ["store", "share_link", "mentor_read"] as const;
+/** 普通分享只覆盖保存结果与生成分享链接；导师阅读未在本产品启用。 */
+export const CLOUD_SHARE_SCOPES = ["store", "share_link"] as const;
 export type CloudShareConsent = {
   agreed: true;
   at: string;

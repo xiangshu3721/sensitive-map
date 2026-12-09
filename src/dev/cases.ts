@@ -80,6 +80,7 @@ export function seedCase(name: string) {
       saveResult: null,
       contact: null,
       cloudShare: null,
+      mentorRead: session.consent.mentorRead,
     },
     answers,
     impact,

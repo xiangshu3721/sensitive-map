@@ -50,6 +50,7 @@ type Room = {
   timer: ReturnType<typeof setTimeout> | 0;
   copyTimer: ReturnType<typeof setTimeout> | 0;
   running: boolean;
+  inFlight: object | null;
 };
 
 const rooms = new Map<string, Room>();
@@ -196,9 +197,10 @@ function stopRetry(room: Room, item: PendingItem, generation: object, reason: st
 }
 
 async function run(room: Room) {
-  if (room.running) return;
+  if (room.running || room.inFlight) return;
   room.running = true;
   const generation = {};
+  room.inFlight = generation;
   room.generation = generation;
   room.deps.clear(room.timer as ReturnType<typeof setTimeout>);
   room.timer = 0;
@@ -267,7 +269,10 @@ async function run(room: Room) {
     if (item) failPending(room, item, "这次没生成链接（网络异常）", generation);
     else emit(room, { saving: false, note: "这次没生成链接（网络异常）", url: "", failed: true });
   } finally {
-    if (room.generation === generation) room.running = false;
+    if (room.inFlight === generation) {
+      room.inFlight = null;
+      room.running = false;
+    }
   }
 }
 
@@ -304,6 +309,7 @@ export function watchSensmapShare(
       timer: 0,
       copyTimer: 0,
       running: false,
+      inFlight: null,
     };
     rooms.set(mapKey, room);
   } else {
@@ -311,7 +317,7 @@ export function watchSensmapShare(
       deps.clear(room.timer as ReturnType<typeof setTimeout>);
       room.timer = 0;
       room.generation = null;
-      room.running = false;
+      emit(room, { saving: false, note: "", url: "", failed: false });
     }
     room.nickname = nickname;
     room.getReport = input.getReport;
@@ -331,7 +337,7 @@ export function watchSensmapShare(
 export function retrySensmapShare(key: string, extra?: Partial<CloudDeps>) {
   const deps = resolveDeps(extra);
   const room = rooms.get(roomMapKey(deps.storage, key));
-  if (!room || room.running) return;
+  if (!room || room.running || room.inFlight) return;
   deps.clear(room.timer as ReturnType<typeof setTimeout>);
   room.timer = 0;
   const pending = pendingItem(deps.storage, key);

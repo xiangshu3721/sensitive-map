@@ -5,6 +5,7 @@ import { buildReport, type ReportInput } from "../logic/report";
 import { pickScenarios } from "../logic/select";
 import { scoreAnswers } from "../logic/score";
 import type { Answer, DimId, Likert, QuestionId, Report } from "../model";
+import { MENTOR_READ_AUTHORIZATION } from "../model";
 import { ASSESSMENT_CLOUD_CONFIG, LINKS_KEY, parseShareLink, PENDING_KEY } from "./cloud-client";
 import { ASSESSMENT_ID, ASSESSMENT_VERSION, buildSensmapResult, CLOUD_SHARE_SCOPES, CONSENT_ID } from "./cloud-payload";
 import { activateSensmapShare, retrySensmapShare, sensmapShareKey, watchSensmapShare, type CloudDeps, type ShareView } from "./cloud-share";
@@ -141,6 +142,22 @@ describe("云端结果", () => {
     expect(packed).not.toContain("rk.v1.sensmap");
     report.summary = "改过的总结";
     expect(payload!.reportContent.viewModel.summary).not.toBe("改过的总结");
+  });
+
+  it("普通分享只授权保存和分享链接，不包含导师阅读", () => {
+    const report = liveReport();
+    const payload = buildSensmapResult({
+      report,
+      nickname: "林深",
+      reportId: "rpt_abcdefghijk",
+      clientSubmissionId: "sub_abcdefghijklmnop",
+      completedAt: "2026-10-24T09:02:03+08:00",
+      consent: CLOUD_CONSENT,
+    });
+    expect(CLOUD_SHARE_SCOPES).toEqual(["store", "share_link"]);
+    expect(payload?.extensionData.consent.scopes).toEqual(["store", "share_link"]);
+    expect(JSON.stringify(payload)).not.toContain("mentor_read");
+    expect(MENTOR_READ_AUTHORIZATION).toEqual({ enabled: false, status: "not_enabled" });
   });
 
   it("历史摘要和空昵称、手机号都不能上传", () => {
@@ -308,6 +325,33 @@ describe("分享链接", () => {
     watchSensmapShare({ nickname: "林深", getReport: () => report, consent: null }, () => {}, deps(mem.storage, fetchImpl));
     await flush();
     expect(calls).toHaveLength(1);
+  });
+
+  it("取消进行中请求后重新授权不会在旧请求结束前重复 POST", async () => {
+    const report = liveReport();
+    const mem = memoryStorage();
+    const calls: string[] = [];
+    let finish: ((response: Response) => void) | undefined;
+    const fetchImpl: typeof fetch = async (input) => {
+      calls.push(String(input));
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    };
+    const cloud = deps(mem.storage, fetchImpl);
+    const first = watchSensmapShare({ nickname: "林深", getReport: () => report, consent: CLOUD_CONSENT }, () => {}, cloud);
+    await activateSensmapShare(first.key, cloud);
+    expect(calls).toHaveLength(1);
+
+    watchSensmapShare({ nickname: "林深", getReport: () => report, consent: null }, () => {}, cloud);
+    const reauthorized = watchSensmapShare({ nickname: "林深", getReport: () => report, consent: CLOUD_CONSENT }, () => {}, cloud);
+    await activateSensmapShare(reauthorized.key, cloud);
+    expect(calls).toHaveLength(1);
+
+    finish?.(new Response(JSON.stringify({ reportId: "rpt_abcdefghijk" }), { status: 200 }));
+    await flush();
+    await activateSensmapShare(reauthorized.key, cloud);
+    expect(calls).toHaveLength(2);
   });
 
   it("提交失败只保留显式重试，重试仍携带同意范围", async () => {

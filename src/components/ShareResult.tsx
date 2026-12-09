@@ -4,6 +4,7 @@ import { activateSensmapShare, retrySensmapShare, watchSensmapShare, type ShareV
 import { CLOUD_SHARE_SCOPES } from "../lib/cloud-payload";
 import { kit } from "../lib/records";
 import { useSession } from "../session/context";
+import { MENTOR_READ_AUTHORIZATION } from "../model";
 
 function readNickname(fallback?: string) {
   try {
@@ -54,8 +55,11 @@ export function ShareResult({ report }: { report: Report }) {
             }
           }}
         />
-        <span>我同意把本次作答、情境选择和分数保存到云端，生成分享链接，并允许链接持有人（包括后续导师）阅读这份结果。</span>
+        <span>我同意把本次作答、情境选择和分数保存到云端，并生成分享链接。</span>
       </label>
+      <p className="meta selection-hint" data-mentor-read-status={MENTOR_READ_AUTHORIZATION.status}>
+        导师阅读授权：当前未启用，不包含在普通分享授权中。
+      </p>
       {!cloudConsent?.agreed && <p className="meta selection-hint">勾选同意后，点击“分享结果”才会上传。</p>}
       <button type="button" className="btn" disabled={!cloudConsent?.agreed || busy} aria-busy={busy || undefined} onClick={() => void activateSensmapShare(keyRef.current)}>
         分享结果
