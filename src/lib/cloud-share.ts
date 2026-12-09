@@ -13,7 +13,7 @@ import {
   submitBody,
   type KeyValueStorage,
 } from "./cloud-client";
-import { buildSensmapResult, phoneNickname, sensmapNickname } from "./cloud-payload";
+import { buildSensmapResult, phoneNickname, sensmapNickname, type CloudShareConsent } from "./cloud-payload";
 
 export type ShareView = { saving: boolean; note: string; url: string; failed: boolean };
 
@@ -42,6 +42,7 @@ type Room = {
   key: string;
   nickname: string;
   getReport: () => Report | null | undefined;
+  consent: CloudShareConsent | null;
   deps: CloudDeps;
   listeners: Set<(view: ShareView) => void>;
   view: ShareView;
@@ -144,6 +145,7 @@ function ensurePending(room: Room) {
     reportId: ids?.reportId,
     clientSubmissionId: ids?.clientSubmissionId,
     completedAt: completedAtOf(report?.createdAt),
+    consent: room.consent,
   });
   if (!payload || !ids) return null;
   if (found) {
@@ -183,12 +185,6 @@ function failPending(room: Room, item: PendingItem, message: string, generation:
   cloud.upsertPending(item);
   if (room.generation !== generation) return;
   emit(room, { saving: false, note: message, url: "", failed: true });
-  if (item.attempts < 8) {
-    room.deps.clear(room.timer as ReturnType<typeof setTimeout>);
-    room.timer = room.deps.schedule(() => {
-      if (room.generation === generation) void run(room);
-    }, backoffMs(item.attempts));
-  }
 }
 
 function stopRetry(room: Room, item: PendingItem, generation: object, reason: string) {
@@ -223,9 +219,9 @@ async function run(room: Room) {
       emit(room, { saving: false, note: "昵称不能是手机号", url: "", failed: true });
       return;
     }
-    const gate = gateSubmit({ agreed: true, endpoint, nickname });
+    const gate = gateSubmit({ agreed: room.consent?.agreed === true, endpoint, nickname });
     if (!gate.ok) {
-      emit(room, { saving: false, note: "现在没法生成链接", url: "", failed: true });
+      emit(room, { saving: false, note: gate.reason === "consent" ? "先同意云端分享，才能生成链接" : "现在没法生成链接", url: "", failed: false });
       return;
     }
     emit(room, { saving: true, note: "链接生成中", url: "", failed: false });
@@ -280,7 +276,7 @@ function roomMapKey(storage: object, key: string) {
 }
 
 export function watchSensmapShare(
-  input: { nickname: string; getReport: () => Report | null | undefined },
+  input: { nickname: string; getReport: () => Report | null | undefined; consent?: CloudShareConsent | null },
   onView: (view: ShareView) => void,
   extra?: Partial<CloudDeps>,
 ) {
@@ -300,6 +296,7 @@ export function watchSensmapShare(
       key,
       nickname,
       getReport: input.getReport,
+      consent: input.consent ?? null,
       deps,
       listeners: new Set(),
       view: initialView(deps.storage, key),
@@ -310,21 +307,19 @@ export function watchSensmapShare(
     };
     rooms.set(mapKey, room);
   } else {
+    if (room.consent && !input.consent) {
+      deps.clear(room.timer as ReturnType<typeof setTimeout>);
+      room.timer = 0;
+      room.generation = null;
+      room.running = false;
+    }
     room.nickname = nickname;
     room.getReport = input.getReport;
     room.deps = deps;
+    room.consent = input.consent ?? null;
   }
   room.listeners.add(onView);
-  onView(room.view);
-  if (!room.view.url && !room.running && !room.timer) {
-    const pending = pendingItem(deps.storage, key);
-    if (pending && pending.attempts > 0 && pending.attempts < 8) {
-      const wait = Math.max(0, (pending.nextAt || 0) - Date.now());
-      room.timer = deps.schedule(() => { void run(room); }, wait);
-    } else if (!room.view.failed) {
-      void run(room);
-    }
-  }
+  onView(room.consent || room.view.url ? room.view : { ...room.view, note: "", failed: false });
   return {
     key,
     stop() {
@@ -388,6 +383,10 @@ export async function activateSensmapShare(key: string, extra?: Partial<CloudDep
     } catch {
       emit(room, { ...room.view, note: "没复制上，再点一次" });
     }
+    return;
+  }
+  if (room.consent?.agreed !== true) {
+    emit(room, { saving: false, note: "先同意云端分享，才能生成链接", url: "", failed: false });
     return;
   }
   if (room.running || room.view.saving) {

@@ -16,6 +16,12 @@ export const ASSESSMENT_NAME = PRODUCT_NAME;
 export const ASSESSMENT_VERSION = "sensmap-h5-v1";
 export const CONSENT_ID = "consent-assessment-sensmap-1";
 export const SCHEMA_VERSION = "1.0.0";
+export const CLOUD_SHARE_SCOPES = ["store", "share_link", "mentor_read"] as const;
+export type CloudShareConsent = {
+  agreed: true;
+  at: string;
+  scopes: typeof CLOUD_SHARE_SCOPES;
+};
 export const READER_GAP = "阅读页若尚未重绘高敏感心力地图，维度、子板块、总结、课题、模式、作答和分数卡在 reportContent.viewModel 与 extensionData。自述不在这份结果里。";
 
 type PublicReport = Omit<Report, "narrative">;
@@ -52,7 +58,7 @@ export type SensmapCloudResult = {
       agreed: true;
       version: typeof CONSENT_ID;
       at: string;
-      scopes: ["store", "share_link", "mentor_read"];
+      scopes: typeof CLOUD_SHARE_SCOPES;
     };
     compat: { level: "partial"; gaps: string[] };
   };
@@ -191,9 +197,19 @@ export function buildSensmapResult(input?: {
   reportId?: string;
   clientSubmissionId?: string;
   completedAt?: string;
+  consent?: CloudShareConsent | null;
 } | null): SensmapCloudResult | null {
   const nickname = sensmapNickname(input?.nickname);
-  if (!nickname || phoneNickname(input?.nickname) || phoneNickname(nickname)) return null;
+  const consent = input?.consent;
+  if (
+    !nickname ||
+    phoneNickname(input?.nickname) ||
+    phoneNickname(nickname) ||
+    consent?.agreed !== true ||
+    !consent.at ||
+    consent.scopes.length !== CLOUD_SHARE_SCOPES.length ||
+    consent.scopes.some((scope, index) => scope !== CLOUD_SHARE_SCOPES[index])
+  ) return null;
   if (!input?.reportId || !input.clientSubmissionId || !input.completedAt) return null;
   const report = publicReport(input.report);
   if (!report) return null;
@@ -232,10 +248,10 @@ export function buildSensmapResult(input?: {
       score,
       quality: { rushed: false },
       consent: {
-        agreed: true,
+        agreed: consent.agreed,
         version: CONSENT_ID,
-        at: input.completedAt,
-        scopes: ["store", "share_link", "mentor_read"],
+        at: consent.at,
+        scopes: consent.scopes,
       },
       compat: { level: "partial", gaps: [READER_GAP] },
     },

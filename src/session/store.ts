@@ -25,7 +25,7 @@ export function createSession(): Session {
     updatedAt: now,
     step: "home",
     quizPage: 0,
-    consent: { participate: null, saveResult: null, contact: null },
+    consent: { participate: null, saveResult: null, contact: null, cloudShare: null },
     answers: {},
     impact: {},
     scenarioAnswers: [],
@@ -47,7 +47,10 @@ export function loadSession(): Session | null {
       localStorage.removeItem(STORAGE_KEY);
       return null;
     }
-    return session;
+    return {
+      ...session,
+      consent: { ...session.consent, cloudShare: session.consent.cloudShare ?? null },
+    };
   } catch {
     return null;
   }

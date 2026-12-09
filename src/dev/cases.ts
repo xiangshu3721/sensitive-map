@@ -79,6 +79,7 @@ export function seedCase(name: string) {
       participate: { agreed: true as const, at: now, version: CONSENT_VERSION },
       saveResult: null,
       contact: null,
+      cloudShare: null,
     },
     answers,
     impact,

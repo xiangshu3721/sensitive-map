@@ -6,10 +6,11 @@ import { pickScenarios } from "../logic/select";
 import { scoreAnswers } from "../logic/score";
 import type { Answer, DimId, Likert, QuestionId, Report } from "../model";
 import { ASSESSMENT_CLOUD_CONFIG, LINKS_KEY, parseShareLink, PENDING_KEY } from "./cloud-client";
-import { ASSESSMENT_ID, ASSESSMENT_VERSION, buildSensmapResult, CONSENT_ID } from "./cloud-payload";
-import { activateSensmapShare, sensmapShareKey, watchSensmapShare, type CloudDeps, type ShareView } from "./cloud-share";
+import { ASSESSMENT_ID, ASSESSMENT_VERSION, buildSensmapResult, CLOUD_SHARE_SCOPES, CONSENT_ID } from "./cloud-payload";
+import { activateSensmapShare, retrySensmapShare, sensmapShareKey, watchSensmapShare, type CloudDeps, type ShareView } from "./cloud-share";
 
 const NARRATIVE = "NARRATIVE_SECRET_9f3c 自述不要上传";
+const CLOUD_CONSENT = { agreed: true as const, at: "2026-10-24T09:01:00+08:00", scopes: [...CLOUD_SHARE_SCOPES] as typeof CLOUD_SHARE_SCOPES };
 
 function liveReport(): Report {
   const answers = Object.fromEntries(QUESTIONS.map((item) => [item.id, 2])) as Record<QuestionId, Answer>;
@@ -85,6 +86,17 @@ async function flush() {
 }
 
 describe("云端结果", () => {
+  it("没有真实云端分享同意时不生成上传体", () => {
+    const report = liveReport();
+    expect(buildSensmapResult({
+      report,
+      nickname: "林深",
+      reportId: "rpt_abcdefghijk",
+      clientSubmissionId: "sub_abcdefghijklmnop",
+      completedAt: "2026-10-24T09:02:03+08:00",
+    })).toBeNull();
+  });
+
   it("用当场的分数卡，不重算，也不带自述和页面同意书版本", () => {
     const report = liveReport();
     const original = report.scores.dimensions[0]?.score;
@@ -96,6 +108,7 @@ describe("云端结果", () => {
       reportId: "rpt_abcdefghijk",
       clientSubmissionId: "sub_abcdefghijklmnop",
       completedAt: "2026-10-24T09:02:03+08:00",
+      consent: CLOUD_CONSENT,
     });
     expect(payload).not.toBeNull();
     expect(payload!.assessmentId).toBe(ASSESSMENT_ID);
@@ -165,15 +178,22 @@ describe("分享链接", () => {
         copied.push(text);
       },
     });
-    const handle = watchSensmapShare({ nickname: "林深", getReport: () => report }, (next) => {
+    const handle = watchSensmapShare({ nickname: "林深", getReport: () => report, consent: CLOUD_CONSENT }, (next) => {
       view = next;
     }, cloud);
+    await activateSensmapShare(handle.key, cloud);
     expect(calls).toHaveLength(1);
     expect(calls[0]?.url).toBe(`${ASSESSMENT_CLOUD_CONFIG.endpoint}/v1/results`);
     expect(calls[0]?.body.result?.assessmentId).toBe("sensmap");
     expect(calls[0]?.body.result?.assessmentVersion).toBe("sensmap-h5-v1");
     expect(calls[0]?.body.result?.reportContent.viewModel.answers.F01).toBe(4);
     expect(calls[0]?.body.result?.reportContent.viewModel.scenarioAnswers).toEqual(report.scenarioAnswers);
+    expect(calls[0]?.body.result?.extensionData.consent).toEqual({
+      agreed: true,
+      version: CONSENT_ID,
+      at: CLOUD_CONSENT.at,
+      scopes: [...CLOUD_SHARE_SCOPES],
+    });
     expect(JSON.stringify(calls[0]?.body)).not.toContain(NARRATIVE);
     expect(mem.reads).not.toContain("rk.v1.sensmap");
     finish(new Response(JSON.stringify({ reportId: calls[0]?.body.result?.reportId }), { status: 200 }));
@@ -183,7 +203,7 @@ describe("分享链接", () => {
     expect(parseShareLink(view.url)?.reportId).toBe(calls[0]?.body.result?.reportId);
     await activateSensmapShare(handle.key, cloud);
     expect(copied).toEqual([view.url]);
-    watchSensmapShare({ nickname: "林深", getReport: () => report }, () => {}, cloud);
+    watchSensmapShare({ nickname: "林深", getReport: () => report, consent: CLOUD_CONSENT }, () => {}, cloud);
     expect(calls).toHaveLength(1);
   });
 
@@ -218,7 +238,8 @@ describe("分享链接", () => {
       return new Response(JSON.stringify({ reportId: `rpt_${"a".repeat(11)}` }), { status: 200 });
     };
     const cloud = deps(mem.storage, fetchLive);
-    watchSensmapShare({ nickname: "林深", getReport: () => report }, () => {}, cloud);
+    const handle = watchSensmapShare({ nickname: "林深", getReport: () => report, consent: CLOUD_CONSENT }, () => {}, cloud);
+    await activateSensmapShare(handle.key, cloud);
     await flush();
     expect(seen).toContain(report.summary);
     expect(seen).not.toContain("STALE_FROM_QUEUE");
@@ -228,13 +249,14 @@ describe("分享链接", () => {
     const blocked = memoryStorage();
     blocked.data.set(LINKS_KEY, "{}");
     let note = "";
-    watchSensmapShare(
-      { nickname: "林深", getReport: () => historyShape(report) as Report },
+    const blockedHandle = watchSensmapShare(
+      { nickname: "林深", getReport: () => historyShape(report) as Report, consent: CLOUD_CONSENT },
       (next) => {
         note = next.note;
       },
       deps(blocked.storage, fetchImpl),
     );
+    await activateSensmapShare(blockedHandle.key, deps(blocked.storage, fetchImpl));
     await flush();
     expect(note).toBe("这一次结果不完整，没法分享");
     expect(calls).toHaveLength(1);
@@ -248,14 +270,65 @@ describe("分享链接", () => {
       return new Response("{}", { status: 200 });
     };
     let note = "";
-    watchSensmapShare({ nickname: "   ", getReport: () => report }, (next) => {
+    const emptyStorage = memoryStorage();
+    const emptyDeps = deps(emptyStorage.storage, fetchImpl);
+    const emptyHandle = watchSensmapShare({ nickname: "   ", getReport: () => report, consent: CLOUD_CONSENT }, (next) => {
       note = next.note;
-    }, deps(memoryStorage().storage, fetchImpl));
+    }, emptyDeps);
+    await activateSensmapShare(emptyHandle.key, emptyDeps);
     expect(note).toBe("先填一个昵称，才能分享");
-    watchSensmapShare({ nickname: "13800000000", getReport: () => report }, (next) => {
+    const phoneStorage = memoryStorage();
+    const phoneDeps = deps(phoneStorage.storage, fetchImpl);
+    const phoneHandle = watchSensmapShare({ nickname: "13800000000", getReport: () => report, consent: CLOUD_CONSENT }, (next) => {
       note = next.note;
-    }, deps(memoryStorage().storage, fetchImpl));
+    }, phoneDeps);
+    await activateSensmapShare(phoneHandle.key, phoneDeps);
     expect(note).toBe("昵称不能是手机号");
     expect(calls).toEqual([]);
+  });
+
+  it("结果页挂载、拒绝或取消同意都不提交，也不自动重试", async () => {
+    const report = liveReport();
+    const mem = memoryStorage();
+    const calls: string[] = [];
+    const fetchImpl: typeof fetch = async (input) => {
+      calls.push(String(input));
+      return new Response("{}", { status: 500 });
+    };
+    const refused = watchSensmapShare({ nickname: "林深", getReport: () => report }, () => {}, deps(mem.storage, fetchImpl));
+    await flush();
+    expect(calls).toEqual([]);
+    await activateSensmapShare(refused.key, deps(mem.storage, fetchImpl));
+    expect(calls).toEqual([]);
+
+    const authorized = watchSensmapShare({ nickname: "林深", getReport: () => report, consent: CLOUD_CONSENT }, () => {}, deps(mem.storage, fetchImpl));
+    await activateSensmapShare(authorized.key, deps(mem.storage, fetchImpl));
+    await flush();
+    expect(calls).toHaveLength(1);
+    watchSensmapShare({ nickname: "林深", getReport: () => report, consent: null }, () => {}, deps(mem.storage, fetchImpl));
+    await flush();
+    expect(calls).toHaveLength(1);
+  });
+
+  it("提交失败只保留显式重试，重试仍携带同意范围", async () => {
+    const report = liveReport();
+    const mem = memoryStorage();
+    const bodies: unknown[] = [];
+    const fetchImpl: typeof fetch = async (_input, init) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return new Response("{}", { status: 500 });
+    };
+    const cloud = deps(mem.storage, fetchImpl);
+    const handle = watchSensmapShare({ nickname: "林深", getReport: () => report, consent: CLOUD_CONSENT }, () => {}, cloud);
+    await activateSensmapShare(handle.key, cloud);
+    await flush();
+    expect(bodies).toHaveLength(1);
+    expect((bodies[0] as { result: { extensionData: { consent: unknown } } }).result.extensionData.consent).toMatchObject({
+      agreed: true,
+      scopes: [...CLOUD_SHARE_SCOPES],
+    });
+    await retrySensmapShare(handle.key, cloud);
+    await flush();
+    expect(bodies).toHaveLength(2);
   });
 });

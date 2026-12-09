@@ -241,6 +241,11 @@ export type ConsentRecord = {
     agreed: boolean;
     at: string;
   } | null;
+  cloudShare: {
+    agreed: true;
+    at: string;
+    scopes: readonly ["store", "share_link", "mentor_read"];
+  } | null;
 };
 
 export type Session = {
