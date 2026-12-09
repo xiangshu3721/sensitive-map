@@ -227,6 +227,16 @@ export type Report = {
   primaryTopicId: SubId | null;
 };
 
+export type MentorReadAuthorization = {
+  enabled: false;
+  status: "not_enabled";
+};
+
+export const MENTOR_READ_AUTHORIZATION: MentorReadAuthorization = {
+  enabled: false,
+  status: "not_enabled",
+};
+
 export type ConsentRecord = {
   participate: {
     agreed: true;
@@ -241,6 +251,12 @@ export type ConsentRecord = {
     agreed: boolean;
     at: string;
   } | null;
+  cloudShare: {
+    agreed: true;
+    at: string;
+    scopes: readonly ["store", "share_link"];
+  } | null;
+  mentorRead: MentorReadAuthorization;
 };
 
 export type Session = {

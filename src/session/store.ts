@@ -6,6 +6,8 @@ import {
   STORAGE_KEY,
 } from "../content/versions";
 import type { Session } from "../model";
+import { MENTOR_READ_AUTHORIZATION } from "../model";
+import { CLOUD_SHARE_SCOPES } from "../lib/cloud-payload";
 
 function uid(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -25,7 +27,7 @@ export function createSession(): Session {
     updatedAt: now,
     step: "home",
     quizPage: 0,
-    consent: { participate: null, saveResult: null, contact: null },
+    consent: { participate: null, saveResult: null, contact: null, cloudShare: null, mentorRead: MENTOR_READ_AUTHORIZATION },
     answers: {},
     impact: {},
     scenarioAnswers: [],
@@ -47,7 +49,19 @@ export function loadSession(): Session | null {
       localStorage.removeItem(STORAGE_KEY);
       return null;
     }
-    return session;
+    const cloudShare = session.consent.cloudShare;
+    const compatibleCloudShare =
+      cloudShare?.agreed === true &&
+      typeof cloudShare.at === "string" &&
+      Array.isArray(cloudShare.scopes) &&
+      cloudShare.scopes.length === CLOUD_SHARE_SCOPES.length &&
+      cloudShare.scopes.every((scope, index) => scope === CLOUD_SHARE_SCOPES[index])
+        ? cloudShare
+        : null;
+    return {
+      ...session,
+      consent: { ...session.consent, cloudShare: compatibleCloudShare, mentorRead: MENTOR_READ_AUTHORIZATION },
+    };
   } catch {
     return null;
   }
