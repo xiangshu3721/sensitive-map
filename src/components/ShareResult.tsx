@@ -55,11 +55,14 @@ export function ShareResult({ report }: { report: Report }) {
             }
           }}
         />
-        <span>我同意把本次作答、情境选择和分数保存到云端，并生成分享链接。</span>
+        <span>
+          我同意把昵称、answers、scenarioAnswers、score，以及完整结果和解释性内容（reportContent.viewModel）保存/提交到云端，生成分享链接；持有链接者可读取该结果。
+        </span>
       </label>
       <p className="meta selection-hint" data-mentor-read-status={MENTOR_READ_AUTHORIZATION.status}>
-        导师阅读授权：当前未启用，不包含在普通分享授权中。
+        普通分享仅包含 store 和 share_link；mentor_read 当前未启用，不代表导师读取已获授权。
       </p>
+      <p className="meta selection-hint">本地图片生成/保存授权与云端分享授权相互独立。</p>
       {!cloudConsent?.agreed && <p className="meta selection-hint">勾选同意后，点击“分享结果”才会上传。</p>}
       <button type="button" className="btn" disabled={!cloudConsent?.agreed || busy} aria-busy={busy || undefined} onClick={() => void activateSensmapShare(keyRef.current)}>
         分享结果
