@@ -23,7 +23,7 @@
  *   notes:    ["最多 6 条提示（可选）"]
  * }
  *
- * 结果 H5 链接再复制（云端报告）：有些测试会把结果发到云端生成一个 H5 报告链接，
+ * 结果 H5 链接再复制（云端报告）：有些测试会把结果发到云端生成一个 H5 报告链接；
  *   链接存在本机 localStorage 的 rk.cloud.links.v1 里（key → { reportUrl, status })。
  *   历史记录里要能再次复制这个链接，有两种办法给 kit 一个“云端 key”：
  *   1. 保存时传：ResultKit.save(summary, { shareKey: "…" })，key 随记录一起存下来；
@@ -36,7 +36,7 @@
 
   var MAX = 30;                       // 每个测试最多保留的记录数
   var PREFIX = "rk.v1.";              // localStorage key 前缀，后面接测试 id
-  var cfg = { id: "test", title: "测试", site: "ASVA 常用心理测试", onRestart: null, url: "", capture: null, exporter: null, start: null };
+  var cfg = { id: "test", title: "测试", site: "ASVA 常用心理测试", onRestart: null, url: "", capture: null, exporter: null, start: null, disableShare: false };
   var mem = {};                       // 存不进 localStorage 时，本次访问内仍可查看
   var lastSave = null;                // { ok, reason }
   var cur = null;                     // 结果页当前这份 summary
@@ -199,6 +199,7 @@
   }
   /** 记录对应的有效结果链接；没有或已失效返回 null。每次现查，不缓存。 */
   function shareLinkFor(rec) {
+    if (cfg.disableShare) return null;
     var k = shareKeyOf(rec);
     if (!k) return null;
     var it = readLinks()[k];
